@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import CryptoJS from 'crypto-js';
 import api from '../services/api';
+import { toast } from 'react-toastify';
+
 
 const Checkout = () => {
   const navigate = useNavigate();
@@ -19,10 +21,25 @@ const Checkout = () => {
     email: '',
     phone: '',
     address: '',
-    country: 'Nepal',
     paymentMethod: 'cash_on_delivery', // cash_on_delivery or esewa
     notes: ''
   });
+
+  const [storeSettings, setStoreSettings] = useState({
+    taxRate: 13,
+    shippingFee: 100
+  });
+
+  useEffect(() => {
+    // Load store settings (tax, shipping) from localStorage
+    const savedSettings = JSON.parse(localStorage.getItem('storeSettings') || 'null');
+    if (savedSettings) {
+      setStoreSettings({
+        taxRate: parseFloat(savedSettings.taxRate) || 13,
+        shippingFee: parseFloat(savedSettings.shippingFee) || 100
+      });
+    }
+  }, []);
 
   useEffect(() => {
     const initCheckout = async () => {
@@ -86,11 +103,11 @@ const Checkout = () => {
   };
 
   const calculateTax = () => {
-    return calculateSubtotal() * 0.13; // 13% VAT (Nepal)
+    return calculateSubtotal() * (storeSettings.taxRate / 100);
   };
 
   const calculateShipping = () => {
-    return 100; // Fixed shipping fee (NPR 100)
+    return storeSettings.shippingFee;
   };
 
   const calculateTotal = () => {
@@ -99,7 +116,7 @@ const Checkout = () => {
 
 
   const prepareOrderData = () => {
-    const shippingAddress = `${formData.address}, ${formData.country}`;
+    const shippingAddress = formData.address;
 
     return {
       userId: currentUser?.id || null,
@@ -128,6 +145,7 @@ const Checkout = () => {
 
     // Validation
     if (!formData.fullName || !formData.email || !formData.phone || !formData.address) {
+      toast.warning('Please fill in all required fields');
       setError('Please fill in all required fields');
       return;
     }
@@ -135,6 +153,7 @@ const Checkout = () => {
     // Email validation
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(formData.email)) {
+      toast.warning('Please enter a valid email address');
       setError('Please enter a valid email address');
       return;
     }
@@ -147,10 +166,14 @@ const Checkout = () => {
       await api.requestOrderOtp(formData.email, formData.fullName);
       setOtpSent(true);
       setOtpStep('otp');
-      alert(`OTP sent to ${formData.email}! Please check your inbox.`);
+      toast.info('Verification code sent to ' + formData.email);
+      // Scroll to top to show "Next Page" feel
+      window.scrollTo(0, 0);
     } catch (err) {
       console.error('OTP send error:', err);
-      setError(err.response?.data?.error || 'Failed to send OTP. Please try again.');
+      const msg = err.response?.data?.error || 'Failed to send OTP. Please try again.';
+      toast.error(msg);
+      setError(msg);
     } finally {
       setLoading(false);
     }
@@ -160,6 +183,7 @@ const Checkout = () => {
     e.preventDefault();
 
     if (!otp || otp.length !== 6) {
+      toast.warning('Please enter a valid 6-digit OTP');
       setError('Please enter a valid 6-digit OTP');
       return;
     }
@@ -181,7 +205,9 @@ const Checkout = () => {
       }
     } catch (err) {
       console.error('OTP verification error:', err);
-      setError(err.response?.data?.error || 'Invalid or expired OTP. Please try again.');
+      const msg = err.response?.data?.error || 'Invalid or expired OTP. Please try again.';
+      toast.error(msg);
+      setError(msg);
     }
     finally {
       setLoading(false);
@@ -216,6 +242,7 @@ const Checkout = () => {
             paymentMethod: 'cash_on_delivery'
           }
         });
+        toast.success('Order placed successfully! 🛒');
       }
     } catch (err) {
       console.error('Order creation error:', err);
@@ -292,22 +319,30 @@ const Checkout = () => {
       form.submit();
     } catch (err) {
       console.error('eSewa preparation error:', err);
+      toast.error('Failed to initialize eSewa payment.');
       setError('Failed to initialize eSewa payment. Please try again.');
       setLoading(false);
     }
   };
 
-  const handleCashOnDelivery = async (e) => {
-    e.preventDefault();
-    await handleSendOtp(e);
-  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
 
     if (otpStep === 'form') {
-      // First step: Send OTP
-      handleSendOtp(e);
+      // 1. Validation
+      if (!formData.fullName || !formData.email || !formData.phone || !formData.address) {
+        setError('Please fill in all required fields');
+        return;
+      }
+
+      if (formData.paymentMethod === 'cash_on_delivery') {
+        // COD: Place order immediately
+        createOrderAfterVerification();
+      } else {
+        // eSewa: Send OTP first
+        handleSendOtp(e);
+      }
     } else if (otpStep === 'otp') {
       // Second step: Verify OTP
       handleVerifyOtp(e);
@@ -319,7 +354,7 @@ const Checkout = () => {
     setError('');
     try {
       await api.requestOrderOtp(formData.email, formData.fullName);
-      alert('OTP resent to your email!');
+      toast.info('OTP resent to your email!');
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to resend OTP');
     } finally {
@@ -352,255 +387,281 @@ const Checkout = () => {
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem' }}>
-        {/* Left Column - Order Form */}
-        <div>
-          <h2 style={{ marginBottom: '1.5rem', color: '#2c3e50' }}>Shipping Information</h2>
-          <form onSubmit={handleSubmit}>
-            <div style={{ marginBottom: '1rem' }}>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>
-                Full Name *
+      {otpStep === 'otp' ? (
+        /* "Next Page" - Dedicated OTP Verification View */
+        <div style={{ maxWidth: '600px', margin: '0 auto', background: 'white', padding: '2rem', borderRadius: '12px', boxShadow: '0 4px 20px rgba(0,0,0,0.08)' }}>
+          <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
+            <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>📧</div>
+            <h2 style={{ fontSize: '2rem', color: '#2c3e50', marginBottom: '1rem' }}>Verify Your Email</h2>
+            <p style={{ color: '#666', lineHeight: '1.6' }}>
+              For security, we've sent a 6-digit verification code to<br />
+              <strong style={{ color: '#2c3e50' }}>{formData.email}</strong>
+            </p>
+          </div>
+
+          <form onSubmit={handleVerifyOtp}>
+            <div style={{ marginBottom: '2rem' }}>
+              <label style={{ display: 'block', marginBottom: '1rem', fontWeight: '600', color: '#666', textAlign: 'center' }}>
+                Enter verification code
               </label>
               <input
                 type="text"
-                name="fullName"
-                value={formData.fullName}
-                onChange={handleChange}
+                value={otp}
+                onChange={(e) => {
+                  const value = e.target.value.replace(/\D/g, '').slice(0, 6);
+                  setOtp(value);
+                  setError('');
+                }}
+                placeholder="0 0 0 0 0 0"
+                maxLength="6"
+                style={{
+                  width: '100%',
+                  padding: '1rem',
+                  border: '2px solid #3498db',
+                  borderRadius: '12px',
+                  fontSize: '2rem',
+                  letterSpacing: '1rem',
+                  textAlign: 'center',
+                  fontWeight: 'bold',
+                  boxShadow: '0 2px 10px rgba(52, 152, 219, 0.1)'
+                }}
                 required
-                disabled={otpStep !== 'form'}
-                style={{ width: '100%', padding: '0.75rem', border: '1px solid #ddd', borderRadius: '4px' }}
+                autoFocus
               />
             </div>
-
-            <div style={{ marginBottom: '1rem' }}>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>
-                Email *
-              </label>
-              <input
-                type="email"
-                name="email"
-                value={formData.email}
-                onChange={handleChange}
-                required
-                disabled={otpStep !== 'form'}
-                style={{ width: '100%', padding: '0.75rem', border: '1px solid #ddd', borderRadius: '4px' }}
-              />
-            </div>
-
-            <div style={{ marginBottom: '1rem' }}>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>
-                Phone Number *
-              </label>
-              <input
-                type="tel"
-                name="phone"
-                value={formData.phone}
-                onChange={handleChange}
-                required
-                disabled={otpStep !== 'form'}
-                style={{ width: '100%', padding: '0.75rem', border: '1px solid #ddd', borderRadius: '4px' }}
-              />
-            </div>
-
-            <div style={{ marginBottom: '1rem' }}>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>
-                Address *
-              </label>
-              <textarea
-                name="address"
-                value={formData.address}
-                onChange={handleChange}
-                required
-                rows="3"
-                disabled={otpStep !== 'form'}
-                style={{ width: '100%', padding: '0.75rem', border: '1px solid #ddd', borderRadius: '4px' }}
-              />
-            </div>
-
-            <div style={{ marginBottom: '1.5rem' }}>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>
-                Country *
-              </label>
-              <input
-                type="text"
-                name="country"
-                value={formData.country}
-                onChange={handleChange}
-                required
-                disabled={otpStep !== 'form'}
-                style={{ width: '100%', padding: '0.75rem', border: '1px solid #ddd', borderRadius: '4px' }}
-              />
-            </div>
-
-            <h3 style={{ marginBottom: '1rem', color: '#2c3e50' }}>Payment Method</h3>
-
-            <div style={{ marginBottom: '1.5rem' }}>
-              <label style={{ display: 'flex', alignItems: 'center', padding: '1rem', border: '2px solid #3498db', borderRadius: '8px', marginBottom: '1rem', cursor: 'pointer', background: formData.paymentMethod === 'cash_on_delivery' ? '#e8f4f8' : 'white' }}>
-                <input
-                  type="radio"
-                  name="paymentMethod"
-                  value="cash_on_delivery"
-                  checked={formData.paymentMethod === 'cash_on_delivery'}
-                  onChange={handleChange}
-                  disabled={otpStep !== 'form'}
-                  style={{ marginRight: '1rem', width: '20px', height: '20px' }}
-                />
-                <div>
-                  <div style={{ fontWeight: '600', fontSize: '1.1rem' }}>💰 Cash on Delivery</div>
-                  <div style={{ color: '#666', fontSize: '0.9rem' }}>Pay when you receive your order</div>
-                </div>
-              </label>
-
-              <label style={{ display: 'flex', alignItems: 'center', padding: '1rem', border: '2px solid #3498db', borderRadius: '8px', cursor: 'pointer', background: formData.paymentMethod === 'esewa' ? '#e8f4f8' : 'white' }}>
-                <input
-                  type="radio"
-                  name="paymentMethod"
-                  value="esewa"
-                  checked={formData.paymentMethod === 'esewa'}
-                  onChange={handleChange}
-                  disabled={otpStep !== 'form'}
-                  style={{ marginRight: '1rem', width: '20px', height: '20px' }}
-                />
-                <div>
-                  <div style={{ fontWeight: '600', fontSize: '1.1rem' }}>💳 eSewa</div>
-                  <div style={{ color: '#666', fontSize: '0.9rem' }}>Pay securely with eSewa</div>
-                </div>
-              </label>
-            </div>
-
-            <div style={{ marginBottom: '1.5rem' }}>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>
-                Order Notes (Optional)
-              </label>
-              <textarea
-                name="notes"
-                value={formData.notes}
-                onChange={handleChange}
-                rows="3"
-                placeholder="Any special instructions for delivery..."
-                style={{ width: '100%', padding: '0.75rem', border: '1px solid #ddd', borderRadius: '4px' }}
-                disabled={otpStep !== 'form'}
-              />
-            </div>
-
-            {/* OTP Verification Section */}
-            {otpStep === 'otp' && (
-              <div style={{
-                marginBottom: '1.5rem',
-                padding: '1.5rem',
-                background: '#f8f9fa',
-                borderRadius: '8px',
-                border: '2px solid #3498db'
-              }}>
-                <h3 style={{ marginBottom: '1rem', color: '#2c3e50' }}>Verify Your Email</h3>
-                <p style={{ marginBottom: '1rem', color: '#666' }}>
-                  We've sent a 6-digit OTP to <strong>{formData.email}</strong>. Please check your inbox and enter the code below.
-                </p>
-                <div style={{ marginBottom: '1rem' }}>
-                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>
-                    Enter OTP *
-                  </label>
-                  <input
-                    type="text"
-                    value={otp}
-                    onChange={(e) => {
-                      const value = e.target.value.replace(/\D/g, '').slice(0, 6);
-                      setOtp(value);
-                      setError('');
-                    }}
-                    placeholder="Enter 6-digit OTP"
-                    maxLength="6"
-                    pattern="[0-9]{6}"
-                    required
-                    style={{
-                      width: '100%',
-                      padding: '0.75rem',
-                      border: '1px solid #ddd',
-                      borderRadius: '4px',
-                      fontSize: '1.2rem',
-                      letterSpacing: '0.5rem',
-                      textAlign: 'center'
-                    }}
-                  />
-                </div>
-                <div style={{ textAlign: 'center', marginTop: '1rem' }}>
-                  <button
-                    type="button"
-                    onClick={resendOtp}
-                    disabled={loading}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: '#3498db',
-                      cursor: 'pointer',
-                      textDecoration: 'underline',
-                      fontSize: '0.9rem'
-                    }}
-                  >
-                    Resend OTP
-                  </button>
-                </div>
-              </div>
-            )}
 
             <button
               type="submit"
-              disabled={loading || (otpStep === 'otp' && otp.length !== 6)}
+              disabled={loading || otp.length !== 6}
               className="btn"
               style={{
                 width: '100%',
                 padding: '1.2rem',
                 fontSize: '1.2rem',
-                opacity: (loading || (otpStep === 'otp' && otp.length !== 6)) ? 0.6 : 1,
-                cursor: (loading || (otpStep === 'otp' && otp.length !== 6)) ? 'not-allowed' : 'pointer'
+                borderRadius: '12px',
+                background: '#3498db',
+                color: 'white',
+                border: 'none',
+                cursor: (loading || otp.length !== 6) ? 'not-allowed' : 'pointer',
+                opacity: (loading || otp.length !== 6) ? 0.7 : 1,
+                fontWeight: '600'
               }}
             >
-              {loading ? 'Processing...' :
-                otpStep === 'otp' ? 'Verify OTP & Place Order' :
-                  formData.paymentMethod === 'esewa' ? 'Send OTP & Pay with eSewa' :
-                    'Send OTP & Place Order'}
+              {loading ? 'Verifying...' : 'Verify & Complete Order'}
             </button>
+
+            <div style={{ textAlign: 'center', marginTop: '1.5rem' }}>
+              <p style={{ color: '#666', fontSize: '0.95rem' }}>
+                Didn't receive the code?{' '}
+                <button
+                  type="button"
+                  onClick={resendOtp}
+                  disabled={loading}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: '#3498db',
+                    cursor: 'pointer',
+                    textDecoration: 'underline',
+                    fontWeight: '600',
+                    padding: 0
+                  }}
+                >
+                  Resend OTP
+                </button>
+              </p>
+              <button
+                type="button"
+                onClick={() => setOtpStep('form')}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#95a5a6',
+                  cursor: 'pointer',
+                  marginTop: '1rem',
+                  fontSize: '0.9rem'
+                }}
+              >
+                ← Back to shipping details
+              </button>
+            </div>
           </form>
         </div>
+      ) : (
+        /* Main Checkout View */
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem' }}>
+          {/* Left Column - Order Form */}
+          <div>
+            <h2 style={{ marginBottom: '1.5rem', color: '#2c3e50' }}>Shipping Information</h2>
+            <form onSubmit={handleSubmit}>
+              <div style={{ marginBottom: '1rem' }}>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>
+                  Full Name *
+                </label>
+                <input
+                  type="text"
+                  name="fullName"
+                  value={formData.fullName}
+                  onChange={handleChange}
+                  required
+                  style={{ width: '100%', padding: '0.75rem', border: '1px solid #ddd', borderRadius: '4px' }}
+                />
+              </div>
 
-        {/* Right Column - Order Summary */}
-        <div>
-          <h2 style={{ marginBottom: '1.5rem', color: '#2c3e50' }}>Order Summary</h2>
-          <div style={{ background: '#f8f9fa', padding: '1.5rem', borderRadius: '8px' }}>
-            {cartItems.map(item => (
-              <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem', paddingBottom: '1rem', borderBottom: '1px solid #ddd' }}>
-                <div>
-                  <div style={{ fontWeight: '600' }}>{item.name}</div>
-                  <div style={{ color: '#666', fontSize: '0.9rem' }}>Qty: {item.quantity} × ${item.price.toFixed(2)}</div>
+              <div style={{ marginBottom: '1rem' }}>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>
+                  Email *
+                </label>
+                <input
+                  type="email"
+                  name="email"
+                  value={formData.email}
+                  onChange={handleChange}
+                  required
+                  style={{ width: '100%', padding: '0.75rem', border: '2px solid #ccc', borderRadius: '8px', outline: 'none', transition: 'border-color 0.2s' }}
+                  onFocus={(e) => e.target.style.borderColor = '#fd7e14'}
+                  onBlur={(e) => e.target.style.borderColor = '#ccc'}
+                />
+              </div>
+
+              <div style={{ marginBottom: '1rem' }}>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>
+                  Phone Number *
+                </label>
+                <input
+                  type="tel"
+                  name="phone"
+                  value={formData.phone}
+                  onChange={handleChange}
+                  required
+                  style={{ width: '100%', padding: '0.75rem', border: '2px solid #ccc', borderRadius: '8px', outline: 'none', transition: 'border-color 0.2s' }}
+                  onFocus={(e) => e.target.style.borderColor = '#fd7e14'}
+                  onBlur={(e) => e.target.style.borderColor = '#ccc'}
+                />
+              </div>
+
+              <div style={{ marginBottom: '1rem' }}>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>
+                  Address *
+                </label>
+                <textarea
+                  name="address"
+                  value={formData.address}
+                  onChange={handleChange}
+                  required
+                  rows="3"
+                  style={{ width: '100%', padding: '0.75rem', border: '2px solid #ccc', borderRadius: '8px', outline: 'none', transition: 'border-color 0.2s', fontFamily: 'inherit' }}
+                  onFocus={(e) => e.target.style.borderColor = '#fd7e14'}
+                  onBlur={(e) => e.target.style.borderColor = '#ccc'}
+                />
+              </div>
+
+
+              <h3 style={{ marginBottom: '1rem', color: '#2c3e50' }}>Payment Method</h3>
+
+              <div style={{ marginBottom: '1.5rem' }}>
+                <label style={{ display: 'flex', alignItems: 'center', padding: '1rem', border: '2px solid #3498db', borderRadius: '8px', marginBottom: '1rem', cursor: 'pointer', background: formData.paymentMethod === 'cash_on_delivery' ? '#e8f4f8' : 'white' }}>
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    value="cash_on_delivery"
+                    checked={formData.paymentMethod === 'cash_on_delivery'}
+                    onChange={handleChange}
+                    style={{ marginRight: '1rem', width: '20px', height: '20px' }}
+                  />
+                  <div>
+                    <div style={{ fontWeight: '600', fontSize: '1.1rem' }}>💰 Cash on Delivery</div>
+                    <div style={{ color: '#666', fontSize: '0.9rem' }}>Pay when you receive your order</div>
+                  </div>
+                </label>
+
+                <label style={{ display: 'flex', alignItems: 'center', padding: '1rem', border: '2px solid #3498db', borderRadius: '8px', cursor: 'pointer', background: formData.paymentMethod === 'esewa' ? '#e8f4f8' : 'white' }}>
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    value="esewa"
+                    checked={formData.paymentMethod === 'esewa'}
+                    onChange={handleChange}
+                    style={{ marginRight: '1rem', width: '20px', height: '20px' }}
+                  />
+                  <div>
+                    <div style={{ fontWeight: '600', fontSize: '1.1rem' }}>💳 eSewa</div>
+                    <div style={{ color: '#666', fontSize: '0.9rem' }}>Pay securely with eSewa</div>
+                  </div>
+                </label>
+              </div>
+
+              <div style={{ marginBottom: '1.5rem' }}>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>
+                  Order Notes (Optional)
+                </label>
+                <textarea
+                  name="notes"
+                  value={formData.notes}
+                  onChange={handleChange}
+                  rows="3"
+                  placeholder="Any special instructions for delivery..."
+                  style={{ width: '100%', padding: '0.75rem', border: '2px solid #ccc', borderRadius: '8px', outline: 'none', transition: 'border-color 0.2s', fontFamily: 'inherit' }}
+                  onFocus={(e) => e.target.style.borderColor = '#fd7e14'}
+                  onBlur={(e) => e.target.style.borderColor = '#ccc'}
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="btn"
+                style={{
+                  width: '100%',
+                  padding: '1.2rem',
+                  fontSize: '1.2rem',
+                  opacity: loading ? 0.6 : 1,
+                  cursor: loading ? 'not-allowed' : 'pointer'
+                }}
+              >
+                {loading ? 'Processing...' : 'Place Orders'}
+              </button>
+            </form>
+          </div>
+
+          {/* Right Column - Order Summary */}
+          <div>
+            <h2 style={{ marginBottom: '1.5rem', color: '#2c3e50' }}>Order Summary</h2>
+            <div style={{ background: '#f8f9fa', padding: '1.5rem', borderRadius: '8px' }}>
+              {cartItems.map(item => (
+                <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem', paddingBottom: '1rem', borderBottom: '1px solid #ddd' }}>
+                  <div>
+                    <div style={{ fontWeight: '600' }}>{item.name}</div>
+                    <div style={{ color: '#666', fontSize: '0.9rem' }}>Qty: {item.quantity} × Rs. {item.price.toFixed(2)}</div>
+                  </div>
+                  <div style={{ fontWeight: '600' }}>Rs. {(item.price * item.quantity).toFixed(2)}</div>
                 </div>
-                <div style={{ fontWeight: '600' }}>${(item.price * item.quantity).toFixed(2)}</div>
-              </div>
-            ))}
+              ))}
 
-            <div style={{ marginTop: '1.5rem', paddingTop: '1.5rem', borderTop: '2px solid #ddd' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                <span>Subtotal:</span>
-                <span>${calculateSubtotal().toFixed(2)}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                <span>Tax (13%):</span>
-                <span>${calculateTax().toFixed(2)}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem' }}>
-                <span>Shipping:</span>
-                <span>${calculateShipping().toFixed(2)}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1.5rem', fontWeight: '700', color: '#e74c3c', paddingTop: '1rem', borderTop: '2px solid #ddd' }}>
-                <span>Total:</span>
-                <span>${calculateTotal().toFixed(2)}</span>
+              <div style={{ marginTop: '1.5rem', paddingTop: '1.5rem', borderTop: '2px solid #ddd' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                  <span>Subtotal:</span>
+                  <span>Rs. {calculateSubtotal().toFixed(2)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                  <span>Tax ({storeSettings.taxRate}%):</span>
+                  <span>Rs. {calculateTax().toFixed(2)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem' }}>
+                  <span>Shipping:</span>
+                  <span>Rs. {calculateShipping().toFixed(2)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1.5rem', fontWeight: '700', color: '#e74c3c', paddingTop: '1rem', borderTop: '2px solid #ddd' }}>
+                  <span>Total:</span>
+                  <span>Rs. {calculateTotal().toFixed(2)}</span>
+                </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };
 
 export default Checkout;
-

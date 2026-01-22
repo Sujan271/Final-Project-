@@ -38,7 +38,10 @@ public class Order {
     private Double shippingFee = 0.0;
 
     @Column(name = "status")
-    private String status = "pending"; // pending, processing, shipped, delivered, cancelled
+    private String status = "pending"; // PENDING, CONFIRMED, PREPARING, READY, PICKED_UP, DELIVERED, CANCELLED
+
+    @Column(name = "assigned_to")
+    private Long assignedTo;
 
     @Column(name = "payment_status")
     private String paymentStatus = "pending"; // pending, paid, failed

@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { productService } from '../services/api';
+import { toast } from 'react-toastify';
+
 
 const Products = () => {
   const [products, setProducts] = useState([]);
@@ -27,9 +29,12 @@ const Products = () => {
       } else {
         response = await productService.getAllProducts();
       }
-      setProducts(response.data);
+      // Only show active products on storefront
+      const activeProducts = response.data.filter(p => p.active !== false);
+      setProducts(activeProducts);
       setError(null);
     } catch (err) {
+      toast.error('Failed to load products');
       setError('Failed to load products');
       console.error(err);
     } finally {
@@ -45,9 +50,12 @@ const Products = () => {
     try {
       setLoading(true);
       const response = await productService.searchProducts(searchTerm);
-      setProducts(response.data);
+      // Only show active products in search
+      const activeProducts = response.data.filter(p => p.active !== false);
+      setProducts(activeProducts);
       setError(null);
     } catch (err) {
+      toast.error('Failed to search products');
       setError('Failed to search products');
       console.error(err);
     } finally {
@@ -60,7 +68,7 @@ const Products = () => {
     setSearchTerm('');
   };
 
-  const categories = ['Dog', 'Cat', 'Bird', 'Fish', 'Accessories'];
+  const categories = ['Dog', 'Cat', 'Bird', 'Fish', 'Food', 'Accessories'];
 
   if (loading) {
     return <div className="loading">Loading products...</div>;
@@ -73,7 +81,7 @@ const Products = () => {
   return (
     <div className="container" style={{ paddingTop: '3rem', paddingBottom: '3rem' }}>
       <h1 style={{ fontSize: '2.5rem', marginBottom: '2rem', color: '#2c3e50' }}>Our Products</h1>
-      
+
       <div className="search-filter-bar">
         <input
           type="text"
@@ -85,11 +93,11 @@ const Products = () => {
         />
         <button onClick={handleSearch} className="btn">Search</button>
         {searchTerm && (
-          <button 
-            onClick={() => { 
-              setSearchTerm(''); 
-              loadProducts(); 
-            }} 
+          <button
+            onClick={() => {
+              setSearchTerm('');
+              loadProducts();
+            }}
             className="btn btn-outline"
           >
             Clear
@@ -147,7 +155,7 @@ const Products = () => {
                   <div className="product-info">
                     <div className="product-name">{product.name}</div>
                     <div>
-                      <span className="product-price">${product.price.toFixed(2)}</span>
+                      <span className="product-price">Rs. {product.price.toFixed(2)}</span>
                     </div>
                     <div className="product-category">{product.category}</div>
                     <div className="product-stock">

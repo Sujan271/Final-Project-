@@ -1,14 +1,17 @@
 import React, { useState } from 'react';
 
 const AdminSettings = () => {
-  const [settings, setSettings] = useState({
-    storeName: 'Pet Store',
-    storeEmail: 'support@petstore.com',
-    storePhone: '1-800-PET-STORE',
-    storeAddress: '123 Pet Care Ave, Pet City, PC 12345',
-    currency: 'USD',
-    taxRate: '8.5',
-    shippingFee: '5.99'
+  const [settings, setSettings] = useState(() => {
+    const saved = localStorage.getItem('storeSettings');
+    return saved ? JSON.parse(saved) : {
+      storeName: 'Pet Store',
+      storeEmail: 'support@petstore.com',
+      storePhone: '1-800-PET-STORE',
+      storeAddress: '123 Pet Care Ave, Pet City, PC 12345',
+      currency: 'NPR',
+      taxRate: '13',
+      shippingFee: '100'
+    };
   });
 
   const handleChange = (e) => {
@@ -79,6 +82,7 @@ const AdminSettings = () => {
                 value={settings.currency}
                 onChange={handleChange}
               >
+                <option value="NPR">NPR (Rs.)</option>
                 <option value="USD">USD ($)</option>
                 <option value="EUR">EUR (€)</option>
                 <option value="GBP">GBP (£)</option>
@@ -96,7 +100,7 @@ const AdminSettings = () => {
             </div>
           </div>
           <div className="form-group">
-            <label>Shipping Fee ($)</label>
+            <label>Shipping Fee (Rs.)</label>
             <input
               type="number"
               step="0.01"

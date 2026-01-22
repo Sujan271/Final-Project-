@@ -107,7 +107,7 @@ const CheckoutSuccess = () => {
             <strong>Order Number:</strong> {order.orderNumber}
           </div>
           <div style={{ marginBottom: '0.5rem' }}>
-            <strong>Total Amount:</strong> ${order.totalAmount?.toFixed(2)}
+            <strong>Total Amount:</strong> Rs. {order.totalAmount?.toFixed(2)}
           </div>
           <div style={{ marginBottom: '0.5rem' }}>
             <strong>Payment Method:</strong> {
@@ -126,11 +126,17 @@ const CheckoutSuccess = () => {
           )}
         </div>
 
-        <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center' }}>
-          <Link to="/products" className="btn btn-outline">
+        <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+          <Link to="/profile/orders" className="btn" style={{
+            background: '#fd7e14', color: 'white', padding: '1rem 2rem', borderRadius: '50px',
+            fontWeight: '700', textDecoration: 'none', boxShadow: '0 4px 15px rgba(253, 126, 20, 0.2)'
+          }}>
+            📍 Track Your Order
+          </Link>
+          <Link to="/products" className="btn btn-outline" style={{ padding: '1rem 2rem', borderRadius: '50px', textDecoration: 'none', border: '1px solid #ddd', color: '#666' }}>
             Continue Shopping
           </Link>
-          <Link to="/" className="btn">
+          <Link to="/" className="btn" style={{ padding: '1rem 2rem', borderRadius: '50px', textDecoration: 'none', border: '1px solid #ddd', color: '#666', background: '#f8f9fa' }}>
             Go Home
           </Link>
         </div>

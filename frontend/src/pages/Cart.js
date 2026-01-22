@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
+import { toast } from 'react-toastify';
+
 
 const Cart = () => {
   const [cartItems, setCartItems] = useState([]);
@@ -54,6 +56,7 @@ const Cart = () => {
       );
       setCartItems(updatedCart);
       localStorage.setItem('cart', JSON.stringify(updatedCart));
+      toast.success('Quantity updated');
     }
   };
 
@@ -63,13 +66,16 @@ const Cart = () => {
       try {
         await api.removeFromCart(currentUser.id, id);
         loadCart(); // Reload from DB
+        toast.info('Item removed from cart');
       } catch (err) {
         console.error('Failed to remove item from database:', err);
+        toast.error('Failed to remove item');
       }
     } else {
       const updatedCart = cartItems.filter(item => item.id !== id);
       setCartItems(updatedCart);
       localStorage.setItem('cart', JSON.stringify(updatedCart));
+      toast.info('Item removed from cart');
     }
   };
 
@@ -88,6 +94,7 @@ const Cart = () => {
         setCartItems([]);
         localStorage.setItem('cart', '[]');
       }
+      toast.success('Cart cleared successfully');
     }
   };
 
@@ -132,7 +139,7 @@ const Cart = () => {
           <div className="cart-item-info">
             <div className="cart-item-name">{item.name}</div>
             <div className="cart-item-category">{item.category}</div>
-            <div className="cart-item-price">${item.price.toFixed(2)} each</div>
+            <div className="cart-item-price">Rs. {item.price.toFixed(2)} each</div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '2rem' }}>
             <div>
@@ -151,7 +158,7 @@ const Cart = () => {
             <div style={{ minWidth: '120px', textAlign: 'right' }}>
               <div style={{ fontWeight: '600', color: '#2c3e50', marginBottom: '0.5rem' }}>Subtotal:</div>
               <div style={{ fontSize: '1.5rem', color: '#e74c3c', fontWeight: '700' }}>
-                ${(item.price * item.quantity).toFixed(2)}
+                Rs. {(item.price * item.quantity).toFixed(2)}
               </div>
             </div>
             <button
@@ -168,7 +175,7 @@ const Cart = () => {
       <div className="cart-summary">
         <div className="cart-total">
           <h2>Total:</h2>
-          <div className="cart-total-price">${getTotal().toFixed(2)}</div>
+          <div className="cart-total-price">Rs. {getTotal().toFixed(2)}</div>
         </div>
         <Link
           to="/checkout"

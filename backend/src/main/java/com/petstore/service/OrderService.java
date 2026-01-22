@@ -117,8 +117,52 @@ public class OrderService {
         Order order = orderOpt.get();
         order.setPaymentStatus(paymentStatus);
         if ("paid".equals(paymentStatus)) {
-            order.setStatus("processing");
+            order.setStatus("confirmed");
         }
+        return orderRepository.save(order);
+    }
+
+    public List<Order> getOrdersByAssignedTo(Long assignedTo) {
+        return orderRepository.findByAssignedTo(assignedTo);
+    }
+
+    public List<Order> getDeliveryOrders(Long deliveryPersonId) {
+        // Returns orders that are READY (unassigned or assigned to me) OR assigned to
+        // this person (history/active)
+        return orderRepository.findDeliveryOrders(deliveryPersonId);
+    }
+
+    @Transactional
+    public Order assignOrder(Long id, Long deliveryPersonId) {
+        Optional<Order> orderOpt = orderRepository.findById(id);
+        if (orderOpt.isEmpty()) {
+            throw new RuntimeException("Order not found");
+        }
+
+        Order order = orderOpt.get();
+        order.setAssignedTo(deliveryPersonId);
+        // If it was just confirmed/preparing, and we assign it, we might want to keep
+        // it as is
+        // until admin marks as READY. But user said "when product is at ready status,
+        // it should go to delivery dashboard".
+        // So we just set assignedTo.
+        return orderRepository.save(order);
+    }
+
+    @Transactional
+    public Order cancelOrder(Long id) {
+        Optional<Order> orderOpt = orderRepository.findById(id);
+        if (orderOpt.isEmpty()) {
+            throw new RuntimeException("Order not found");
+        }
+
+        Order order = orderOpt.get();
+        // Allow cancellation only for certain statuses
+        if (!"pending".equals(order.getStatus()) && !"confirmed".equals(order.getStatus())) {
+            throw new RuntimeException("Cannot cancel order in status: " + order.getStatus());
+        }
+
+        order.setStatus("cancelled");
         return orderRepository.save(order);
     }
 }

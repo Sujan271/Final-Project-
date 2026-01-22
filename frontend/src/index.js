@@ -16,10 +16,16 @@ import AdminProducts from './pages/admin/AdminProducts';
 import AdminOrders from './pages/admin/AdminOrders';
 import AdminUsers from './pages/admin/AdminUsers';
 import AdminAnalytics from './pages/admin/AdminAnalytics';
+import AdminReviews from './pages/admin/AdminReviews';
 import AdminSettings from './pages/admin/AdminSettings';
+import AdminChat from './pages/admin/AdminChat';
 import Checkout from './pages/Checkout';
 import CheckoutSuccess from './pages/CheckoutSuccess';
 import CheckoutFailure from './pages/CheckoutFailure';
+import DeliveryDashboard from './pages/delivery/DeliveryDashboard';
+import OrderHistory from './pages/OrderHistory';
+import UserSettings from './pages/UserSettings';
+import HowTo from './pages/HowTo';
 
 const router = createBrowserRouter(
   createRoutesFromElements(
@@ -34,6 +40,11 @@ const router = createBrowserRouter(
         <Route path="checkout/failure" element={<CheckoutFailure />} />
         <Route path="login" element={<Login />} />
         <Route path="about" element={<AboutUs />} />
+        <Route path="how-to" element={<HowTo />} />
+        <Route path="how-to/:petType" element={<HowTo />} />
+        <Route path="profile/orders" element={<OrderHistory />} />
+        <Route path="settings" element={<UserSettings />} />
+        <Route path="delivery/dashboard" element={<DeliveryDashboard />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
 
@@ -43,8 +54,10 @@ const router = createBrowserRouter(
         <Route path="products" element={<AdminProducts />} />
         <Route path="orders" element={<AdminOrders />} />
         <Route path="users" element={<AdminUsers />} />
+        <Route path="reviews" element={<AdminReviews />} />
         <Route path="analytics" element={<AdminAnalytics />} />
         <Route path="settings" element={<AdminSettings />} />
+        <Route path="chat" element={<AdminChat />} />
         <Route path="*" element={<Navigate to="/admin/dashboard" replace />} />
       </Route>
     </>
@@ -72,4 +85,3 @@ root.render(
     />
   </React.StrictMode>
 );
-

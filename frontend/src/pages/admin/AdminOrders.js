@@ -2,144 +2,222 @@ import React, { useState, useEffect } from 'react';
 import api from '../../services/api';
 
 const AdminOrders = () => {
-  const [orders, setOrders] = useState([]);
-  const [filter, setFilter] = useState('all');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+    const [orders, setOrders] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [filter, setFilter] = useState('all');
+    const [searchTerm, setSearchTerm] = useState('');
 
-  useEffect(() => {
-    loadOrders();
-  }, []);
+    const [users, setUsers] = useState({});
 
-  const loadOrders = async () => {
-    try {
-      setLoading(true);
-      const response = await api.getOrders();
-      setOrders(response.data);
-      setError(null);
-    } catch (err) {
-      console.error('Failed to load orders:', err);
-      setError('Failed to fetch orders from server');
-    } finally {
-      setLoading(false);
-    }
-  };
+    useEffect(() => {
+        loadData();
+    }, []);
 
-  const updateOrderStatus = async (orderId, newStatus) => {
-    try {
-      await api.put(`/orders/${orderId}/status`, { status: newStatus });
-      setOrders(orders.map(order =>
-        order.id === orderId ? { ...order, status: newStatus } : order
-      ));
-      alert('Order status updated!');
-    } catch (err) {
-      console.error('Failed to update status:', err);
-      alert('Failed to update order status');
-    }
-  };
+    const loadData = async () => {
+        try {
+            const [ordersRes, usersRes] = await Promise.all([
+                api.getOrders(),
+                api.getAllUsers()
+            ]);
 
-  const filteredOrders = filter === 'all'
-    ? orders
-    : orders.filter(order => order.status === filter);
+            // Create user map for easy lookup
+            const userMap = {};
+            if (usersRes.data) {
+                usersRes.data.forEach(u => {
+                    userMap[u.id] = u;
+                });
+            }
+            setUsers(userMap);
+            setOrders(ordersRes.data.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
+            setLoading(false);
+        } catch (error) {
+            console.error('Error loading data:', error);
+            setLoading(false);
+        }
+    };
 
-  if (loading) return <div className="admin-page"><p>Loading orders...</p></div>;
-  if (error) return <div className="admin-page"><p className="error">{error}</p></div>;
+    const handleStatusUpdate = async (orderId, newStatus) => {
+        try {
+            await api.updateOrderStatus(orderId, newStatus);
+            // Refresh just the orders, users likely haven't changed
+            const response = await api.getOrders();
+            setOrders(response.data.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
+        } catch (error) {
+            console.error('Error updating status:', error);
+            alert('Failed to update status');
+        }
+    };
 
-  return (
-    <div className="admin-page">
-      <div className="admin-page-header">
-        <h1>Order Management</h1>
-        <div className="admin-filters">
-          <button
-            className={filter === 'all' ? 'btn' : 'btn btn-outline'}
-            onClick={() => setFilter('all')}
-          >
-            All Orders
-          </button>
-          <button
-            className={filter === 'pending' ? 'btn' : 'btn btn-outline'}
-            onClick={() => setFilter('pending')}
-          >
-            Pending
-          </button>
-          <button
-            className={filter === 'completed' ? 'btn' : 'btn btn-outline'}
-            onClick={() => setFilter('completed')}
-          >
-            Completed
-          </button>
+    const getOrderUser = (order) => {
+        if (order.user) return order.user; // If populated
+        if (order.userId && users[order.userId]) return users[order.userId];
+        return { name: 'Unknown User', email: '' }; // Fallback
+    };
+
+    const filteredOrders = orders.filter(order => {
+        const user = getOrderUser(order);
+        const matchesFilter = filter === 'all' || order.status === filter;
+        const matchesSearch =
+            order.orderNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
+            (user.email && user.email.toLowerCase().includes(searchTerm.toLowerCase())) ||
+            (user.name && user.name.toLowerCase().includes(searchTerm.toLowerCase()));
+
+        return matchesFilter && matchesSearch;
+    });
+
+    if (loading) return <div style={{ padding: '2rem' }}>Loading orders...</div>;
+
+    return (
+        <div className="admin-page">
+            <div className="admin-page-header">
+                <h1>Order Management</h1>
+                <div className="admin-filters">
+                    <input
+                        type="text"
+                        placeholder="Search by Order # or Email"
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        className="admin-search-input"
+                    />
+                    <div className="filter-buttons" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        {['all', 'pending', 'confirmed', 'preparing', 'ready', 'delivered', 'cancelled'].map(status => (
+                            <button
+                                key={status}
+                                onClick={() => setFilter(status)}
+                                className={`btn-filter ${filter === status ? 'active' : ''}`}
+                                style={{
+                                    padding: '0.5rem 1rem',
+                                    borderRadius: '20px',
+                                    border: '1px solid #ddd',
+                                    background: filter === status ? '#fd7e14' : 'white',
+                                    color: filter === status ? 'white' : '#666',
+                                    cursor: 'pointer',
+                                    textTransform: 'capitalize'
+                                }}
+                            >
+                                {status.replace('_', ' ')}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            </div>
+
+            <div className="admin-table-container">
+                <table className="admin-table">
+                    <thead>
+                        <tr>
+                            <th>Order #</th>
+                            <th>Customer</th>
+                            <th>Date</th>
+                            <th>Total</th>
+                            <th>Status</th>
+                            <th>Next Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {filteredOrders.map(order => {
+                            const getNextStatus = (current) => {
+                                const flow = {
+                                    'pending': 'confirmed',
+                                    'confirmed': 'preparing',
+                                    'preparing': 'ready',
+                                    // 'ready': 'delivered' -> Removed: Delivery guy handles this
+                                };
+                                return flow[current];
+                            };
+
+                            const nextStatus = getNextStatus(order.status);
+
+                            const user = getOrderUser(order);
+                            return (
+                                <tr key={order.id}>
+                                    <td>{order.orderNumber}</td>
+                                    <td>
+                                        <div>{user.name}</div>
+                                        <small>{user.email}</small>
+                                    </td>
+                                    <td>{new Date(order.createdAt).toLocaleDateString()}</td>
+                                    <td>Rs. {order.totalAmount.toFixed(2)}</td>
+                                    <td>
+                                        <span className={`status-badge status-${order.status}`} style={{
+                                            padding: '4px 10px',
+                                            borderRadius: '12px',
+                                            background: '#eee',
+                                            fontWeight: 'bold',
+                                            textTransform: 'uppercase',
+                                            fontSize: '0.8rem',
+                                            color: ['cancelled', 'delivered'].includes(order.status) ? (order.status === 'cancelled' ? 'red' : 'green') : '#333'
+                                        }}>
+                                            {order.status.replace('_', ' ')}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        {order.status === 'pending' ? (
+                                            <button
+                                                onClick={() => handleStatusUpdate(order.id, 'confirmed')}
+                                                style={{
+                                                    padding: '0.5rem 1.5rem',
+                                                    background: '#28a745',
+                                                    color: 'white',
+                                                    border: 'none',
+                                                    borderRadius: '50px',
+                                                    cursor: 'pointer',
+                                                    fontWeight: 'bold'
+                                                }}
+                                            >
+                                                Accept
+                                            </button>
+                                        ) : nextStatus ? (
+                                            <button
+                                                onClick={() => handleStatusUpdate(order.id, nextStatus)}
+                                                style={{
+                                                    padding: '0.5rem 1.5rem',
+                                                    background: '#fd7e14',
+                                                    color: 'white',
+                                                    border: 'none',
+                                                    borderRadius: '50px',
+                                                    cursor: 'pointer',
+                                                    fontWeight: 'bold'
+                                                }}
+                                            >
+                                                Done
+                                            </button>
+                                        ) : (
+                                            <span style={{ color: '#999', fontStyle: 'italic', fontSize: '0.9rem' }}>
+                                                {order.status === 'ready' ? 'Waiting for Delivery' :
+                                                    order.status === 'cancelled' ? 'Cancelled' :
+                                                        order.status === 'delivered' ? 'Completed' : 'No Action'}
+                                            </span>
+                                        )}
+                                        {/* Optional Cancel for active orders */}
+                                        {['pending', 'confirmed', 'preparing'].includes(order.status) && (
+                                            <button
+                                                onClick={() => {
+                                                    if (window.confirm('Cancel this order?')) handleStatusUpdate(order.id, 'cancelled');
+                                                }}
+                                                style={{
+                                                    marginLeft: '10px',
+                                                    padding: '0.5rem',
+                                                    background: 'none',
+                                                    color: '#e74c3c',
+                                                    border: '1px solid #e74c3c',
+                                                    borderRadius: '8px',
+                                                    cursor: 'pointer',
+                                                    fontSize: '0.8rem'
+                                                }}
+                                            >
+                                                Cancel
+                                            </button>
+                                        )}
+                                    </td>
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                </table>
+            </div>
         </div>
-      </div>
-
-      <div className="admin-card">
-        <div className="admin-table-container">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>Order Number</th>
-                <th>Customer Details</th>
-                <th>Items</th>
-                <th>Total</th>
-                <th>Status</th>
-                <th>Date</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredOrders.length > 0 ? (
-                filteredOrders.map((order) => (
-                  <tr key={order.id}>
-                    <td><strong>{order.orderNumber}</strong></td>
-                    <td>
-                      <div>
-                        {order.shippingAddress?.split(',')[0] || 'Guest'}
-                        <br />
-                        <small>{order.paymentMethod === 'esewa' ? '💳 eSewa' : '💰 COD'}</small>
-                      </div>
-                    </td>
-                    <td>
-                      {order.orderItems?.map((item, idx) => (
-                        <div key={idx}>
-                          {item.quantity}x {item.productName}
-                        </div>
-                      ))}
-                    </td>
-                    <td>${order.totalAmount?.toFixed(2)}</td>
-                    <td>
-                      <select
-                        value={order.status}
-                        onChange={(e) => updateOrderStatus(order.id, e.target.value)}
-                        className={`status-select status-${order.status}`}
-                      >
-                        <option value="pending">Pending</option>
-                        <option value="processing">Processing</option>
-                        <option value="shipped">Shipped</option>
-                        <option value="completed">Completed</option>
-                        <option value="cancelled">Cancelled</option>
-                      </select>
-                    </td>
-                    <td>{new Date(order.createdAt).toLocaleDateString()}</td>
-                    <td>
-                      <button className="btn-view" onClick={() => alert(`Address: ${order.shippingAddress}`)}>
-                        👁️ View
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan="7" style={{ textAlign: 'center', padding: '2rem', color: '#999' }}>
-                    No orders found
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  );
+    );
 };
 
 export default AdminOrders;
-

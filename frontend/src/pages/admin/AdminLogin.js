@@ -31,12 +31,13 @@ const AdminLogin = () => {
       if (user.role === 'admin') {
         // Store admin session
         localStorage.setItem('adminUser', JSON.stringify({
+          id: user.id,
           username: user.name,
           email: user.email,
           role: 'admin',
           loginTime: new Date().toISOString()
         }));
-        
+
         setTimeout(() => {
           navigate('/admin/dashboard');
         }, 500);
@@ -91,8 +92,8 @@ const AdminLogin = () => {
             />
           </div>
 
-          <button 
-            type="submit" 
+          <button
+            type="submit"
             className="btn btn-login"
             disabled={loading}
           >

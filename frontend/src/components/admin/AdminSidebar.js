@@ -14,8 +14,10 @@ const AdminSidebar = () => {
     { path: '/admin/dashboard', icon: '📊', label: 'Dashboard' },
     { path: '/admin/products', icon: '🛍️', label: 'Products' },
     { path: '/admin/orders', icon: '📦', label: 'Orders' },
+    { path: '/admin/reviews', icon: '⭐', label: 'Reviews' },
     { path: '/admin/users', icon: '👥', label: 'Users' },
     { path: '/admin/analytics', icon: '📈', label: 'Analytics' },
+    { path: '/admin/chat', icon: '💬', label: 'Support Chat' },
     { path: '/admin/settings', icon: '⚙️', label: 'Settings' }
   ];
 

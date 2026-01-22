@@ -86,6 +86,24 @@ public class OtpService {
         return false;
     }
 
+    public boolean hasBeenVerifiedRecently(String email, String otp) {
+        String lowerEmail = email.toLowerCase().trim();
+        Optional<OtpVerification> otpVerification = otpRepository
+                .findByEmailAndOtpAndVerifiedTrue(lowerEmail, otp);
+
+        if (otpVerification.isPresent()) {
+            OtpVerification otpRecord = otpVerification.get();
+            // Ensure it hasn't expired (10 min lifetime from creation)
+            return otpRecord.getExpiresAt().isAfter(LocalDateTime.now().minusHours(6)); // Same margin as verifyOtp
+        }
+        return false;
+    }
+
+    public void deleteOtp(String email, String otp) {
+        otpRepository.findByEmailAndOtpAndVerifiedTrue(email.toLowerCase().trim(), otp)
+                .ifPresent(otpRepository::delete);
+    }
+
     public Optional<OtpVerification> getLatestOtp(String email) {
         return otpRepository.findTopByEmailOrderByCreatedAtDesc(email);
     }

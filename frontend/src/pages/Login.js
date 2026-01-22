@@ -1,22 +1,31 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import api from '../services/api';
+import { toast } from 'react-toastify';
+
 
 const Login = () => {
   const location = useLocation();
   const [isLogin, setIsLogin] = useState(true);
-  const [signupStep, setSignupStep] = useState(1); // 1: Email/Name, 2: OTP, 3: Password
+  const [signupStep, setSignupStep] = useState(1); // 1: Registration Form, 2: OTP Verification
+  const [forgotPasswordMode, setForgotPasswordMode] = useState(false);
+  const [forgotStep, setForgotStep] = useState(1); // 1: Email, 2: OTP, 3: New Password
   const [formData, setFormData] = useState({
     name: '',
     email: '',
+    phone: '',
+    address: '',
     otp: '',
     password: '',
-    confirmPassword: ''
+    confirmPassword: '',
+    role: 'customer',
+    idImageUrl: ''
   });
+  const [idFile, setIdFile] = useState(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
-  const [otpVerified, setOtpVerified] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -35,28 +44,69 @@ const Login = () => {
     setError('');
   };
 
-  const handleSendOtp = async (e) => {
+  const handleFileChange = (e) => {
+    setIdFile(e.target.files[0]);
+    setError('');
+  };
+
+  const handleRegister = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
 
-    if (!formData.name || !formData.email) {
-      setError('Please enter your name and email');
+    if (!formData.name || !formData.email || !formData.password || !formData.phone || !formData.address) {
+      setError('Please fill in all required fields');
+      setLoading(false);
+      return;
+    }
+
+    if (formData.password !== formData.confirmPassword) {
+      toast.error('Passwords do not match');
+      setLoading(false);
+      return;
+    }
+
+    if (formData.password.length < 6) {
+      toast.error('Password must be at least 6 characters');
+      setLoading(false);
+      return;
+    }
+
+    if (formData.role === 'delivery' && !idFile) {
+      toast.error('Please upload a photo of your ID/License');
       setLoading(false);
       return;
     }
 
     try {
-      const response = await api.requestOtp(formData.email, formData.name);
+      let idImageUrl = '';
+      if (formData.role === 'delivery' && idFile) {
+        setUploadProgress(10);
+        const uploadRes = await api.uploadImage(idFile);
+        idImageUrl = uploadRes.data.url;
+        setUploadProgress(50);
+      }
+
+      await api.register({
+        name: formData.name,
+        email: formData.email,
+        phone: formData.phone,
+        address: formData.address,
+        password: formData.password,
+        role: formData.role,
+        idImageUrl: idImageUrl
+      });
+      setUploadProgress(100);
       setOtpSent(true);
       setSignupStep(2);
-      alert('OTP sent to your email! Please check your inbox (and spam folder).');
+      toast.success('Registration successful! Please verify your email.');
     } catch (err) {
-      const errorMessage = err.response?.data?.error || 'Failed to send OTP. Please try again.';
-      setError(errorMessage);
-      console.error('OTP Error:', err.response?.data || err.message);
+      const msg = err.response?.data?.error || 'Registration failed. Please try again.';
+      toast.error(msg);
+      setError(msg);
     } finally {
       setLoading(false);
+      setUploadProgress(0);
     }
   };
 
@@ -72,27 +122,66 @@ const Login = () => {
     }
 
     try {
-      const response = await api.verifyOtp(formData.email, formData.otp);
-      setOtpVerified(true);
-      setSignupStep(3);
-      alert('OTP verified successfully! Please set your password.');
+      await api.verifyOtp(formData.email, formData.otp);
+      toast.success('Email verified successfully! You can now login.');
+      setIsLogin(true);
+      setSignupStep(1);
+      setFormData({
+        name: '',
+        email: '',
+        phone: '',
+        address: '',
+        otp: '',
+        password: '',
+        confirmPassword: '',
+        role: 'customer'
+      });
+      setOtpSent(false);
     } catch (err) {
-      setError(err.response?.data?.error || 'Invalid or expired OTP. Please try again.');
+      const msg = err.response?.data?.error || 'Invalid or expired OTP. Please try again.';
+      toast.error(msg);
+      setError(msg);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSetPassword = async (e) => {
+
+  const handleRequestReset = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
 
-    if (!formData.password || !formData.confirmPassword) {
-      setError('Please enter and confirm your password');
+    try {
+      await api.requestPasswordReset(formData.email);
+      toast.info('Password reset OTP sent to ' + formData.email);
+      setForgotStep(2);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to send reset OTP. Please try again.');
+    } finally {
       setLoading(false);
-      return;
     }
+  };
+
+  const handleVerifyResetOtp = async (e) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+
+    try {
+      await api.verifyResetOtp(formData.email, formData.otp);
+      setForgotStep(3);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Invalid or expired OTP.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPassword = async (e) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
 
     if (formData.password !== formData.confirmPassword) {
       setError('Passwords do not match');
@@ -100,33 +189,29 @@ const Login = () => {
       return;
     }
 
-    if (formData.password.length < 6) {
-      setError('Password must be at least 6 characters');
-      setLoading(false);
-      return;
-    }
-
     try {
-      const response = await api.setPassword(formData.email, formData.name, formData.password);
-      alert('Account created successfully! You can now login.');
-      // Reset form and go to login
+      await api.resetPassword(formData.email, formData.otp, formData.password);
+      toast.success('Password reset successful! You can now login.');
+      setForgotPasswordMode(false);
+      setForgotStep(1);
       setIsLogin(true);
-      setSignupStep(1);
       setFormData({
         name: '',
         email: '',
+        phone: '',
+        address: '',
         otp: '',
         password: '',
-        confirmPassword: ''
+        confirmPassword: '',
+        role: 'customer'
       });
-      setOtpSent(false);
-      setOtpVerified(false);
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to create account. Please try again.');
+      setError(err.response?.data?.error || 'Failed to reset password.');
     } finally {
       setLoading(false);
     }
   };
+
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -142,11 +227,33 @@ const Login = () => {
     try {
       const response = await api.login(formData.email, formData.password);
       // Store user data
-      localStorage.setItem('currentUser', JSON.stringify(response.data.user));
-      alert('Login successful!');
-      navigate('/');
+      const user = response.data.user;
+      localStorage.setItem('currentUser', JSON.stringify(user));
+
+      // Also store as adminUser if admin for consistency with AdminDashboard.js
+      if (user.role === 'admin') {
+        localStorage.setItem('adminUser', JSON.stringify({
+          username: user.name,
+          email: user.email,
+          role: 'admin',
+          loginTime: new Date().toISOString()
+        }));
+      }
+
+      toast.success('Login successful! Welcome back, ' + user.name);
+
+      // Role-based redirection
+      if (user.role === 'admin') {
+        navigate('/admin/dashboard');
+      } else if (user.role === 'delivery') {
+        navigate('/delivery/dashboard');
+      } else {
+        navigate('/');
+      }
     } catch (err) {
-      setError(err.response?.data?.error || 'Invalid email or password');
+      const msg = err.response?.data?.error || 'Invalid email or password';
+      toast.error(msg);
+      setError(msg);
     } finally {
       setLoading(false);
     }
@@ -158,13 +265,15 @@ const Login = () => {
     setFormData({
       name: '',
       email: '',
+      phone: '',
+      address: '',
       otp: '',
       password: '',
-      confirmPassword: ''
+      confirmPassword: '',
+      role: 'customer'
     });
     setError('');
     setOtpSent(false);
-    setOtpVerified(false);
   };
 
   const resendOtp = async () => {
@@ -172,7 +281,7 @@ const Login = () => {
     setLoading(true);
     try {
       await api.requestOtp(formData.email, formData.name);
-      alert('OTP resent to your email!');
+      toast.info('OTP resent to your email!');
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to resend OTP');
     } finally {
@@ -185,22 +294,22 @@ const Login = () => {
       <div className="login-card">
         <div className="login-header">
           <h1>
-            {isLogin 
-              ? 'Welcome Back' 
-              : signupStep === 1 
-                ? 'Create Account' 
-                : signupStep === 2 
-                  ? 'Verify Email' 
-                  : 'Set Password'}
+            {forgotPasswordMode
+              ? (forgotStep === 1 ? 'Reset Password' : forgotStep === 2 ? 'Verify OTP' : 'Update Password')
+              : (isLogin
+                ? 'Welcome Back'
+                : signupStep === 1
+                  ? 'Create Account'
+                  : 'Verify Email')}
           </h1>
           <p>
-            {isLogin 
-              ? 'Sign in to continue shopping' 
-              : signupStep === 1 
-                ? 'Enter your details to get started' 
-                : signupStep === 2 
-                  ? 'Enter the OTP sent to your email' 
-                  : 'Create a secure password for your account'}
+            {forgotPasswordMode
+              ? (forgotStep === 1 ? 'Enter your email to receive a reset OTP' : forgotStep === 2 ? 'Enter the OTP sent to your email' : 'Enter your new password')
+              : (isLogin
+                ? 'Sign in to continue shopping'
+                : signupStep === 1
+                  ? 'Enter your details to get started'
+                  : 'Enter the OTP sent to your email')}
           </p>
         </div>
 
@@ -210,7 +319,93 @@ const Login = () => {
           </div>
         )}
 
-        {isLogin ? (
+        {forgotPasswordMode ? (
+          // FORGOT PASSWORD FLOW
+          <div className="login-form">
+            {forgotStep === 1 && (
+              <form onSubmit={handleRequestReset}>
+                <div className="form-group">
+                  <label htmlFor="email">Email Address</label>
+                  <input
+                    type="email"
+                    id="email"
+                    name="email"
+                    value={formData.email}
+                    onChange={handleChange}
+                    placeholder="Enter your email"
+                    required
+                  />
+                </div>
+                <button type="submit" className="btn btn-login" disabled={loading}>
+                  {loading ? 'Sending OTP...' : 'Send Reset OTP'}
+                </button>
+                <div style={{ textAlign: 'center', marginTop: '1.5rem' }}>
+                  <a href="#" onClick={(e) => { e.preventDefault(); setForgotPasswordMode(false); }} className="toggle-auth">
+                    Back to Login
+                  </a>
+                </div>
+              </form>
+            )}
+
+            {forgotStep === 2 && (
+              <form onSubmit={handleVerifyResetOtp}>
+                <div className="form-group">
+                  <label htmlFor="otp">Enter OTP</label>
+                  <input
+                    type="text"
+                    id="otp"
+                    name="otp"
+                    value={formData.otp}
+                    onChange={handleChange}
+                    placeholder="6-digit OTP"
+                    maxLength="6"
+                    required
+                  />
+                </div>
+                <button type="submit" className="btn btn-login" disabled={loading}>
+                  {loading ? 'Verifying...' : 'Verify OTP'}
+                </button>
+                <div style={{ textAlign: 'center', marginTop: '1.5rem' }}>
+                  <a href="#" onClick={(e) => { e.preventDefault(); setForgotStep(1); }} className="toggle-auth">
+                    Change Email
+                  </a>
+                </div>
+              </form>
+            )}
+
+            {forgotStep === 3 && (
+              <form onSubmit={handleResetPassword}>
+                <div className="form-group">
+                  <label htmlFor="password">New Password</label>
+                  <input
+                    type="password"
+                    id="password"
+                    name="password"
+                    value={formData.password}
+                    onChange={handleChange}
+                    placeholder="Minimum 6 characters"
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="confirmPassword">Confirm New Password</label>
+                  <input
+                    type="password"
+                    id="confirmPassword"
+                    name="confirmPassword"
+                    value={formData.confirmPassword}
+                    onChange={handleChange}
+                    placeholder="Confirm new password"
+                    required
+                  />
+                </div>
+                <button type="submit" className="btn btn-login" disabled={loading}>
+                  {loading ? 'Resetting...' : 'Reset Password'}
+                </button>
+              </form>
+            )}
+          </div>
+        ) : isLogin ? (
           // LOGIN FORM
           <form onSubmit={handleLogin} className="login-form">
             <div className="form-group">
@@ -244,11 +439,11 @@ const Login = () => {
                 <input type="checkbox" />
                 <span>Remember me</span>
               </label>
-              <a href="#forgot" className="forgot-password">Forgot password?</a>
+              <a href="#" onClick={(e) => { e.preventDefault(); setForgotPasswordMode(true); }} className="forgot-password">Forgot password?</a>
             </div>
 
-            <button 
-              type="submit" 
+            <button
+              type="submit"
               className="btn btn-login"
               disabled={loading}
             >
@@ -259,39 +454,143 @@ const Login = () => {
           // SIGNUP FORMS (Multi-step)
           <>
             {signupStep === 1 && (
-              <form onSubmit={handleSendOtp} className="login-form">
+              <form onSubmit={handleRegister} className="login-form">
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
+                  <div className="form-group">
+                    <label htmlFor="name">Full Name</label>
+                    <input
+                      type="text"
+                      id="name"
+                      name="name"
+                      value={formData.name}
+                      onChange={handleChange}
+                      placeholder="Full name"
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="email">Email Address</label>
+                    <input
+                      type="email"
+                      id="email"
+                      name="email"
+                      value={formData.email}
+                      onChange={handleChange}
+                      placeholder="Email"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
+                  <div className="form-group">
+                    <label htmlFor="phone">Phone Number</label>
+                    <input
+                      type="tel"
+                      id="phone"
+                      name="phone"
+                      value={formData.phone}
+                      onChange={handleChange}
+                      placeholder="Phone number"
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="role">I am a:</label>
+                    <select
+                      id="role"
+                      name="role"
+                      value={formData.role}
+                      onChange={handleChange}
+                      className="form-control"
+                      required
+                      style={{
+                        width: '100%',
+                        padding: '0.8rem',
+                        borderRadius: '8px',
+                        border: '1px solid #ddd',
+                        fontSize: '1rem',
+                        marginTop: '5px'
+                      }}
+                    >
+                      <option value="customer">Customer / User</option>
+                      <option value="delivery">Delivery Person</option>
+                    </select>
+                  </div>
+                </div>
+
+                {formData.role === 'delivery' && (
+                  <div className="form-group">
+                    <label htmlFor="idImage">Upload ID/License Photo (Required for Delivery)</label>
+                    <input
+                      type="file"
+                      id="idImage"
+                      accept="image/*"
+                      onChange={handleFileChange}
+                      required
+                      style={{
+                        padding: '0.5rem',
+                        border: '1px dashed #ccc',
+                        borderRadius: '8px',
+                        width: '100%',
+                        marginTop: '5px'
+                      }}
+                    />
+                    {uploadProgress > 0 && (
+                      <div style={{ width: '100%', background: '#eee', height: '5px', marginTop: '5px', borderRadius: '5px' }}>
+                        <div style={{ width: `${uploadProgress}%`, background: '#2196F3', height: '100%', borderRadius: '5px', transition: 'width 0.3s' }}></div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="form-group">
-                  <label htmlFor="name">Full Name</label>
+                  <label htmlFor="address">Full Address</label>
                   <input
                     type="text"
-                    id="name"
-                    name="name"
-                    value={formData.name}
+                    id="address"
+                    name="address"
+                    value={formData.address}
                     onChange={handleChange}
-                    placeholder="Enter your full name"
+                    placeholder="Enter your street address"
                     required
                   />
                 </div>
 
-                <div className="form-group">
-                  <label htmlFor="email">Email Address</label>
-                  <input
-                    type="email"
-                    id="email"
-                    name="email"
-                    value={formData.email}
-                    onChange={handleChange}
-                    placeholder="Enter your email"
-                    required
-                  />
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
+                  <div className="form-group">
+                    <label htmlFor="password">Password</label>
+                    <input
+                      type="password"
+                      id="password"
+                      name="password"
+                      value={formData.password}
+                      onChange={handleChange}
+                      placeholder="Min 6 chars"
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="confirmPassword">Confirm Password</label>
+                    <input
+                      type="password"
+                      id="confirmPassword"
+                      name="confirmPassword"
+                      value={formData.confirmPassword}
+                      onChange={handleChange}
+                      placeholder="Repeat password"
+                      required
+                    />
+                  </div>
                 </div>
 
-                <button 
-                  type="submit" 
+                <button
+                  type="submit"
                   className="btn btn-login"
                   disabled={loading}
+                  style={{ marginTop: '10px' }}
                 >
-                  {loading ? 'Sending OTP...' : 'Send OTP'}
+                  {loading ? 'Registering...' : 'Sign Up'}
                 </button>
               </form>
             )}
@@ -316,8 +615,8 @@ const Login = () => {
                   </small>
                 </div>
 
-                <button 
-                  type="submit" 
+                <button
+                  type="submit"
                   className="btn btn-login"
                   disabled={loading}
                 >
@@ -325,8 +624,8 @@ const Login = () => {
                 </button>
 
                 <div style={{ textAlign: 'center', marginTop: '1rem' }}>
-                  <button 
-                    type="button" 
+                  <button
+                    type="button"
                     onClick={resendOtp}
                     className="link-button"
                     disabled={loading}
@@ -338,58 +637,9 @@ const Login = () => {
               </form>
             )}
 
-            {signupStep === 3 && (
-              <form onSubmit={handleSetPassword} className="login-form">
-                <div className="form-group">
-                  <label htmlFor="password">Password</label>
-                  <input
-                    type="password"
-                    id="password"
-                    name="password"
-                    value={formData.password}
-                    onChange={handleChange}
-                    placeholder="Enter your password (min 6 characters)"
-                    required
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label htmlFor="confirmPassword">Confirm Password</label>
-                  <input
-                    type="password"
-                    id="confirmPassword"
-                    name="confirmPassword"
-                    value={formData.confirmPassword}
-                    onChange={handleChange}
-                    placeholder="Confirm your password"
-                    required
-                  />
-                </div>
-
-                <button 
-                  type="submit" 
-                  className="btn btn-login"
-                  disabled={loading}
-                >
-                  {loading ? 'Creating Account...' : 'Create Account'}
-                </button>
-              </form>
-            )}
           </>
         )}
 
-        <div className="login-divider">
-          <span>or</span>
-        </div>
-
-        <div className="social-login">
-          <button className="btn-social">
-            <span>🔵</span> Continue with Google
-          </button>
-          <button className="btn-social">
-            <span>⚫</span> Continue with Facebook
-          </button>
-        </div>
 
         <div className="login-footer">
           <p>

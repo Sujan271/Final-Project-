@@ -12,10 +12,12 @@ import java.util.Optional;
 @Repository
 public interface OtpVerificationRepository extends JpaRepository<OtpVerification, Long> {
     Optional<OtpVerification> findByEmailAndOtpAndVerifiedFalse(String email, String otp);
+
+    Optional<OtpVerification> findByEmailAndOtpAndVerifiedTrue(String email, String otp);
+
     Optional<OtpVerification> findTopByEmailOrderByCreatedAtDesc(String email);
-    
+
     @Modifying
     @Query("DELETE FROM OtpVerification o WHERE o.expiresAt < ?1")
     void deleteExpiredOtps(LocalDateTime now);
 }
-

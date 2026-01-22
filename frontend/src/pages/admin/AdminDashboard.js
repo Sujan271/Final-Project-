@@ -53,7 +53,7 @@ const AdminDashboard = () => {
     { title: 'Total Products', value: stats.totalProducts, icon: '🛍️', color: '#667eea' },
     { title: 'Total Users', value: stats.totalUsers, icon: '👥', color: '#f5576c' },
     { title: 'Total Orders', value: stats.totalOrders, icon: '📦', color: '#4facfe' },
-    { title: 'Total Revenue', value: `$${stats.totalRevenue.toFixed(2)}`, icon: '💰', color: '#43e97b' },
+    { title: 'Total Revenue', value: `Rs. ${stats.totalRevenue.toFixed(2)}`, icon: '💰', color: '#43e97b' },
     { title: 'Low Stock Items', value: stats.lowStockProducts, icon: '⚠️', color: '#f093fb' },
     { title: 'Feedbacks', value: stats.totalFeedbacks || 0, icon: '💬', color: '#764ba2' }
   ];
@@ -104,7 +104,7 @@ const AdminDashboard = () => {
                           {order.status}
                         </span>
                       </td>
-                      <td>${(order.totalAmount || 0).toFixed(2)}</td>
+                      <td>Rs. {(order.totalAmount || 0).toFixed(2)}</td>
                       <td>{new Date(order.createdAt).toLocaleDateString()}</td>
                     </tr>
                   ))}
